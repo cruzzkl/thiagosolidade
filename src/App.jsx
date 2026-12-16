@@ -1,49 +1,239 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useState } from "react";
+import BlurText from "./BlurText.jsx";
 
-export default function App() {
-  const aboutRef = useRef(null);
-  const appointmentRef = useRef(null);
-  const [photoAvailable, setPhotoAvailable] = useState(true);
-  const [appointmentDate, setAppointmentDate] = useState("");
+let scrollAnimationFrame = 0;
+let flyingArrow = null;
+let launchingButton = null;
 
-  function handlePortraitPointerMove(event) {
-    if (event.pointerType === "touch") {
-      return;
-    }
-
-    const scene = event.currentTarget.querySelector(".about__portrait-scene");
-
-    if (!scene) {
-      return;
-    }
-
-    const bounds = event.currentTarget.getBoundingClientRect();
-    const pointerX = (event.clientX - bounds.left) / bounds.width;
-    const pointerY = (event.clientY - bounds.top) / bounds.height;
-
-    scene.style.setProperty(
-      "--portrait-rotate-x",
-      `${(0.5 - pointerY) * 18}deg`,
-    );
-    scene.style.setProperty(
-      "--portrait-rotate-y",
-      `${(pointerX - 0.5) * 18}deg`,
-    );
-    scene.style.setProperty("--portrait-glow-x", `${pointerX * 100}%`);
-    scene.style.setProperty("--portrait-glow-y", `${pointerY * 100}%`);
+function cancelScrollAnimation() {
+  if (scrollAnimationFrame) {
+    window.cancelAnimationFrame(scrollAnimationFrame);
+    scrollAnimationFrame = 0;
   }
 
-  function handlePortraitPointerLeave(event) {
-    const scene = event.currentTarget.querySelector(".about__portrait-scene");
+  flyingArrow?.remove();
+  flyingArrow = null;
+  launchingButton?.classList.remove("button--launching");
+  launchingButton = null;
+}
 
-    if (!scene) {
+function animateScrollTo(destination) {
+  cancelScrollAnimation();
+
+  const startY = window.scrollY;
+  const scrollPadding = Number.parseFloat(
+    window.getComputedStyle(document.documentElement).scrollPaddingTop,
+  ) || 0;
+  const targetY = Math.max(
+    0,
+    destination.getBoundingClientRect().top + startY - scrollPadding,
+  );
+  const distance = targetY - startY;
+
+  if (Math.abs(distance) < 1) {
+    return;
+  }
+
+  const startTime = window.performance.now();
+  const duration = 700;
+
+  const updateScroll = (currentTime) => {
+    const progress = Math.min((currentTime - startTime) / duration, 1);
+    const easedProgress =
+      progress < 0.5
+        ? 4 * progress ** 3
+        : 1 - ((-2 * progress + 2) ** 3) / 2;
+
+    window.scrollTo({
+      top: startY + distance * easedProgress,
+      behavior: "instant",
+    });
+
+    if (progress < 1) {
+      scrollAnimationFrame = window.requestAnimationFrame(updateScroll);
+    } else {
+      scrollAnimationFrame = 0;
+    }
+  };
+
+  scrollAnimationFrame = window.requestAnimationFrame(updateScroll);
+}
+
+function animateCtaToDestination(button, destination) {
+  cancelScrollAnimation();
+
+  const arrow = button.querySelector(".button__arrow");
+  const label = button.querySelector(".button__label");
+
+  if (!arrow || !label) {
+    animateScrollTo(destination);
+    return;
+  }
+
+  const buttonRect = button.getBoundingClientRect();
+  const arrowRect = arrow.getBoundingClientRect();
+  const destinationRect = destination.getBoundingClientRect();
+  const startScrollY = window.scrollY;
+  const scrollPadding = Number.parseFloat(
+    window.getComputedStyle(document.documentElement).scrollPaddingTop,
+  ) || 0;
+  const startX = arrowRect.left + arrowRect.width / 2;
+  const startY = arrowRect.top + arrowRect.height / 2 + startScrollY;
+  const centerX = buttonRect.left + buttonRect.width / 2;
+  const centerY = buttonRect.top + buttonRect.height / 2 + startScrollY;
+  const endX = destinationRect.left + destinationRect.width / 2;
+  const endY = destinationRect.top + startScrollY + 24;
+  const targetScrollY = Math.max(
+    0,
+    destinationRect.top + startScrollY - scrollPadding,
+  );
+  const scrollDistance = targetScrollY - startScrollY;
+  const startTime = window.performance.now();
+  const duration = 1000;
+  const centerDuration = 0.2;
+
+  launchingButton = button;
+  button.classList.add("button--launching");
+  flyingArrow = arrow.cloneNode(true);
+  flyingArrow.classList.add("button__arrow-flight");
+  flyingArrow.setAttribute("aria-hidden", "true");
+  flyingArrow.style.left = `${startX}px`;
+  flyingArrow.style.top = `${startY - startScrollY}px`;
+  document.body.appendChild(flyingArrow);
+
+  const updateAnimation = (currentTime) => {
+    const progress = Math.min((currentTime - startTime) / duration, 1);
+    const centerProgress = Math.min(progress / centerDuration, 1);
+    const travelProgress = Math.max(
+      0,
+      (progress - centerDuration) / (1 - centerDuration),
+    );
+    const easedCenter =
+      centerProgress < 0.5
+        ? 4 * centerProgress ** 3
+        : 1 - ((-2 * centerProgress + 2) ** 3) / 2;
+    const easedTravel =
+      travelProgress < 0.5
+        ? 4 * travelProgress ** 3
+        : 1 - ((-2 * travelProgress + 2) ** 3) / 2;
+    const currentX =
+      progress < centerDuration
+        ? startX + (centerX - startX) * easedCenter
+        : centerX + (endX - centerX) * easedTravel;
+    const currentPageY =
+      progress < centerDuration
+        ? startY + (centerY - startY) * easedCenter
+        : centerY + (endY - centerY) * easedTravel;
+    const currentScrollY = startScrollY + scrollDistance * easedTravel;
+
+    window.scrollTo({ top: currentScrollY, behavior: "instant" });
+    flyingArrow.style.left = `${currentX}px`;
+    flyingArrow.style.top = `${currentPageY - currentScrollY}px`;
+    flyingArrow.style.opacity = String(1 - Math.max(0, (progress - 0.8) / 0.2));
+    const rotation = Math.min(progress / centerDuration, 1) * 90;
+    const scaleProgress = progress < centerDuration ? 0 : easedTravel;
+    flyingArrow.style.transform = `translate(-50%, -50%) rotate(${rotation}deg) scale(${1 + scaleProgress * 0.25})`;
+
+    if (progress < 1) {
+      scrollAnimationFrame = window.requestAnimationFrame(updateAnimation);
       return;
     }
 
-    scene.style.setProperty("--portrait-rotate-x", "0deg");
-    scene.style.setProperty("--portrait-rotate-y", "0deg");
-    scene.style.setProperty("--portrait-glow-x", "50%");
-    scene.style.setProperty("--portrait-glow-y", "35%");
+    scrollAnimationFrame = 0;
+    flyingArrow?.remove();
+    flyingArrow = null;
+    launchingButton?.classList.remove("button--launching");
+    launchingButton = null;
+  };
+
+  scrollAnimationFrame = window.requestAnimationFrame(updateAnimation);
+}
+
+export default function App() {
+  const [photoAvailable, setPhotoAvailable] = useState(true);
+  const [appointmentDate, setAppointmentDate] = useState("");
+  const [phoneNumber, setPhoneNumber] = useState("");
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+
+  useEffect(() => {
+    window.addEventListener("wheel", cancelScrollAnimation, { passive: true });
+    window.addEventListener("touchstart", cancelScrollAnimation, { passive: true });
+    window.addEventListener("keydown", cancelScrollAnimation);
+
+    return () => {
+      window.removeEventListener("wheel", cancelScrollAnimation);
+      window.removeEventListener("touchstart", cancelScrollAnimation);
+      window.removeEventListener("keydown", cancelScrollAnimation);
+      cancelScrollAnimation();
+    };
+  }, []);
+
+  function handleInteractiveClick(event) {
+    const target = event.target;
+    const control =
+      target instanceof Element
+        ? target.closest(
+            ".site-nav a, .button, .site-nav__toggle, .appointment__submit",
+          )
+        : null;
+
+    if (!control) {
+      return;
+    }
+
+    const isPrimaryCta =
+      control.matches(".button--primary[href=\"#agendamento\"]") &&
+      control instanceof HTMLAnchorElement;
+    const destination =
+      control instanceof HTMLAnchorElement && control.hash
+        ? document.querySelector(control.hash)
+        : null;
+
+    if (isPrimaryCta && destination) {
+      event.preventDefault();
+
+      if (window.location.hash !== control.hash) {
+        window.history.pushState(null, "", control.hash);
+      }
+
+      animateCtaToDestination(control, destination);
+      return;
+    }
+
+    if (typeof control.animate === "function") {
+      control.animate(
+        [
+          { transform: "scale(1)" },
+          { transform: "scale(0.94)", offset: 0.45 },
+          { transform: "scale(1.03)", offset: 0.75 },
+          { transform: "scale(1)" },
+        ],
+        { duration: 360, easing: "ease-out" },
+      );
+    }
+
+    if (
+      !(control instanceof HTMLAnchorElement) ||
+      !control.hash ||
+      event.ctrlKey ||
+      event.metaKey ||
+      event.shiftKey ||
+      event.altKey
+    ) {
+      return;
+    }
+
+    if (!destination) {
+      return;
+    }
+
+    event.preventDefault();
+
+    if (window.location.hash !== control.hash) {
+      window.history.pushState(null, "", control.hash);
+    }
+
+    animateScrollTo(destination);
   }
 
   function handleAppointmentDateChange(event) {
@@ -74,6 +264,26 @@ export default function App() {
     input.setCustomValidity(isValidDate ? "" : "Informe uma data válida.");
   }
 
+  function handlePhoneChange(event) {
+    const digits = event.currentTarget.value.replace(/\D/g, "").slice(0, 11);
+    const subscriber = digits.slice(2);
+    let formattedPhone = digits ? `(${digits.slice(0, 2)}` : "";
+
+    if (digits.length >= 2) {
+      formattedPhone += ")";
+    }
+
+    if (digits.length > 2) {
+      formattedPhone += ` ${subscriber.slice(0, 5)}`;
+    }
+
+    if (digits.length > 7) {
+      formattedPhone += `-${subscriber.slice(5)}`;
+    }
+
+    setPhoneNumber(formattedPhone);
+  }
+
   function handleAppointmentSubmit(event) {
     event.preventDefault();
 
@@ -101,195 +311,134 @@ export default function App() {
     window.open(whatsappUrl, "_blank", "noopener,noreferrer");
   }
 
-  useEffect(() => {
-    const section = aboutRef.current;
-
-    if (!section) {
-      return undefined;
-    }
-
-    const content = section.querySelector(".about__inner");
-    const portrait = section.querySelector(".about__portrait");
-    const textElements = section.querySelectorAll(
-      ".about__content > p, .about__content > h2",
-    );
-    let frameId = 0;
-
-    const updateProgress = () => {
-      const viewportHeight = window.innerHeight;
-      const sectionTop = section.getBoundingClientRect().top;
-      const start = viewportHeight * 0.95;
-      const end = Math.max(0, viewportHeight - section.offsetHeight);
-      const progress = Math.min(1, Math.max(0, (start - sectionTop) / (start - end)));
-      const easedProgress = progress * progress * (3 - 2 * progress);
-
-      section.style.setProperty(
-        "--about-reveal",
-        `${easedProgress * 100}%`,
-      );
-
-      textElements.forEach((element, index) => {
-        const textProgress = Math.min(1, Math.max(0, progress * 2.1 - index * 0.15));
-        const easedTextProgress = textProgress * textProgress * (3 - 2 * textProgress);
-
-        element.style.transform = `scale(${0.92 + easedTextProgress * 0.08})`;
-      });
-
-      const colorChannel = (from, to) => Math.round(from + (to - from) * progress);
-      const portraitProgress = Math.min(1, Math.max(0, (progress - 0.18) / 0.72));
-
-      section.style.color = `rgb(${colorChannel(220, 48)}, ${colorChannel(228, 56)}, ${colorChannel(216, 48)})`;
-      content.style.transform = `translate3d(${(1 - progress) * 64}px, 0, 0)`;
-      portrait.style.opacity = portraitProgress.toFixed(3);
-      portrait.style.transform = `translate3d(${(portraitProgress - 1) * 48}px, 0, 0)`;
-    };
-
-    const scheduleUpdate = () => {
-      if (frameId) {
-        return;
-      }
-
-      frameId = window.requestAnimationFrame(() => {
-        frameId = 0;
-        updateProgress();
-      });
-    };
-
-    updateProgress();
-    window.addEventListener("scroll", scheduleUpdate, { passive: true });
-    window.addEventListener("resize", scheduleUpdate);
-
-    return () => {
-      window.removeEventListener("scroll", scheduleUpdate);
-      window.removeEventListener("resize", scheduleUpdate);
-      window.cancelAnimationFrame(frameId);
-    };
-  }, []);
-
-  useEffect(() => {
-    const section = appointmentRef.current;
-
-    if (!section) {
-      return undefined;
-    }
-
-    let frameId = 0;
-    let introRevealed = false;
-    let formRevealed = false;
-
-    const updateProgress = () => {
-      const viewportHeight = window.innerHeight;
-      const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-      const aboutSection = aboutRef.current;
-      const hasLeftAbout =
-        aboutSection &&
-        aboutSection.getBoundingClientRect().bottom <=
-          Math.max(80, viewportHeight * 0.15);
-      const atPageEnd =
-        Math.ceil(window.scrollY + viewportHeight) >=
-        document.documentElement.scrollHeight - 2;
-
-      introRevealed =
-        introRevealed || reducedMotion || hasLeftAbout || atPageEnd;
-      formRevealed = formRevealed || reducedMotion || atPageEnd;
-
-      section.classList.toggle(
-        "appointment--intro-revealed",
-        introRevealed,
-      );
-      section.classList.toggle("appointment--revealed", formRevealed);
-    };
-
-    const scheduleUpdate = () => {
-      if (frameId) {
-        return;
-      }
-
-      frameId = window.requestAnimationFrame(() => {
-        frameId = 0;
-        updateProgress();
-      });
-    };
-
-    updateProgress();
-    window.addEventListener("scroll", scheduleUpdate, { passive: true });
-    window.addEventListener("resize", scheduleUpdate);
-
-    return () => {
-      window.removeEventListener("scroll", scheduleUpdate);
-      window.removeEventListener("resize", scheduleUpdate);
-      window.cancelAnimationFrame(frameId);
-    };
-  }, []);
-
   return (
     <>
-      <main>
-      <section className="splash">
-        <div className="brand" aria-label="Thiago Solidade, fisioterapeuta">
-          <h1 className="brand__name">Thiago Solidade</h1>
-          <p className="brand__title">Fisioterapeuta</p>
-          <span className="brand__scroll" aria-hidden="true">
-            <svg viewBox="0 0 24 24" aria-hidden="true">
-              <path d="M12 5v14m-7-7 7 7 7-7" />
-            </svg>
-          </span>
-          <p className="brand__intro">
-            Olá, sou Thiago Solidade, fisioterapeuta em Salvador, Bahia. Acredito
-            em um cuidado próximo, humano e feito com calma, respeitando a
-            história e o ritmo de cada pessoa.
-          </p>
-        </div>
-      </section>
-      <section
-        className="about"
-        id="sobre"
-        aria-labelledby="about-title"
-        ref={aboutRef}
-      >
-        <div className="about__inner">
-          <figure
-            className="about__portrait"
-            onPointerLeave={handlePortraitPointerLeave}
-            onPointerMove={handlePortraitPointerMove}
-          >
-            <div className="about__portrait-scene">
+      <header className="site-header" onClick={handleInteractiveClick}>
+        <a className="site-brand" href="#inicio">
+          Thiago Solidade
+          <span>Fisioterapeuta</span>
+        </a>
+        <button
+          className="site-nav__toggle"
+          type="button"
+          aria-label={mobileMenuOpen ? "Fechar menu" : "Abrir menu"}
+          aria-expanded={mobileMenuOpen}
+          aria-controls="site-nav-menu"
+          onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
+        >
+          <i
+            className={`fi ${mobileMenuOpen ? "fi-rr-cross-small" : "fi-rr-menu-burger"}`}
+            aria-hidden="true"
+          />
+        </button>
+        <nav
+          className={`site-nav${mobileMenuOpen ? " site-nav--open" : ""}`}
+          id="site-nav-menu"
+          aria-label="Navegação principal"
+          onClick={() => setMobileMenuOpen(false)}
+        >
+          <a href="#sobre">Sobre</a>
+          <a className="site-nav__cta" href="#agendamento">Agendar Avaliação</a>
+        </nav>
+      </header>
+      <main onClick={handleInteractiveClick}>
+      <section className="hero" id="inicio" aria-labelledby="hero-title">
+        <div className="hero__inner">
+          <div className="hero__content">
+            <BlurText
+              as="p"
+              className="hero__eyebrow"
+              text="Fisioterapia em Salvador, Bahia"
+              trigger="view"
+              delay={35}
+              stepDuration={0.4}
+              blur={6}
+              distance={16}
+            />
+            <BlurText
+              as="h1"
+              id="hero-title"
+              className="hero__title"
+              text="Cuidado atento. Movimento com propósito."
+              trigger="view"
+              delay={70}
+              stepDuration={0.4}
+              blur={10}
+              distance={28}
+            />
+            <BlurText
+              as="p"
+              className="hero__copy"
+              text="Um cuidado próximo e individual, construído com escuta, atenção e respeito ao seu ritmo."
+              trigger="view"
+              delay={40}
+              stepDuration={0.4}
+              blur={7}
+              distance={18}
+            />
+            <div className="hero__actions">
+              <a className="button button--primary" href="#agendamento">
+                <span className="button__label">Agendar uma avaliação</span>
+                <i
+                  className="fi fi-rr-angle-small-right button__arrow"
+                  aria-hidden="true"
+                />
+              </a>
+              <a className="button button--secondary" href="#sobre">
+                Conheça meu trabalho
+              </a>
+            </div>
+          </div>
+          <figure className="hero__portrait">
+            <div className="hero__portrait-image">
               {photoAvailable ? (
                 <img
                   src="/images/thiago-solidade.png"
                   alt="Thiago Solidade, fisioterapeuta"
                   width="768"
                   height="1152"
-                  loading="lazy"
+                  fetchPriority="high"
                   decoding="async"
                   onError={() => setPhotoAvailable(false)}
                 />
               ) : (
-                <div className="about__portrait-placeholder">
-                  <span className="about__portrait-initials">TS</span>
-                  <span className="about__portrait-note">
-                    Adicione sua foto em
-                    <br />
-                    public/images/thiago-solidade.png
-                  </span>
+                <div className="hero__portrait-placeholder" aria-hidden="true">
+                  TS
                 </div>
               )}
-              {photoAvailable && (
-                <span className="about__portrait-glow" aria-hidden="true" />
-              )}
             </div>
+            <figcaption>Atendimento com atenção a cada etapa.</figcaption>
           </figure>
+        </div>
+      </section>
+      <section
+        className="about"
+        id="sobre"
+        aria-labelledby="about-title"
+      >
+        <div className="about__inner">
           <div className="about__content">
-            <p className="about__eyebrow">
-              Sobre mim
-            </p>
-            <h2 id="about-title">
-              Cuidado atento.
-              <br />
-              <em>Movimento com propósito.</em>
-            </h2>
+            <BlurText
+              as="p"
+              className="about__eyebrow"
+              text="Sobre mim"
+              trigger="view"
+              delay={35}
+              stepDuration={0.24}
+              blur={5}
+              distance={14}
+            />
+            <BlurText
+              as="h2"
+              id="about-title"
+              text="Cada pessoa tem uma história e um ritmo próprios."
+              trigger="view"
+              delay={65}
+              stepDuration={0.32}
+              blur={8}
+              distance={22}
+            />
             <p>
-              Acredito que cada pessoa tem uma história e um ritmo próprios.
               Por isso, um bom cuidado começa com escuta, atenção e objetivos
               construídos em conjunto.
             </p>
@@ -310,14 +459,29 @@ export default function App() {
         className="appointment"
         id="agendamento"
         aria-labelledby="appointment-title"
-        ref={appointmentRef}
       >
         <div className="appointment__inner">
           <div className="appointment__intro">
-            <p className="appointment__eyebrow">Vamos conversar</p>
-            <h2 id="appointment-title">
-              Seu próximo passo começa com uma <em>conversa.</em>
-            </h2>
+            <BlurText
+              as="p"
+              className="appointment__eyebrow"
+              text="Vamos conversar"
+              trigger="view"
+              delay={35}
+              stepDuration={0.24}
+              blur={5}
+              distance={14}
+            />
+            <BlurText
+              as="h2"
+              id="appointment-title"
+              text="Seu próximo passo começa com uma conversa."
+              trigger="view"
+              delay={65}
+              stepDuration={0.32}
+              blur={8}
+              distance={22}
+            />
             <p>
               Preencha o formulário com seus dados e preferências. A mensagem
               será preparada no WhatsApp para você revisar e enviar.
@@ -336,14 +500,22 @@ export default function App() {
             </label>
 
             <label>
-              Seu telefone
+              <span className="appointment__field-label">
+                <i className="fi fi-rr-phone-call" aria-hidden="true" />
+                Seu telefone
+              </span>
               <input
                 autoComplete="tel"
                 inputMode="tel"
+                maxLength={15}
                 name="phone"
                 placeholder="(00) 00000-0000"
+                pattern="\(\d{2}\) \d{5}-\d{4}"
                 required
                 type="tel"
+                title="Use o formato (DD) 00000-0000."
+                onChange={handlePhoneChange}
+                value={phoneNumber}
               />
             </label>
 
@@ -360,7 +532,10 @@ export default function App() {
 
             <div className="appointment__date-row">
               <label>
-                Data preferida
+                <span className="appointment__field-label">
+                  <i className="fi fi-rr-calendar" aria-hidden="true" />
+                  Data preferida
+                </span>
                 <input
                   autoComplete="off"
                   inputMode="numeric"
@@ -375,13 +550,16 @@ export default function App() {
                 />
               </label>
               <label>
-                Horário preferido
+                <span className="appointment__field-label">
+                  <i className="fi fi-rr-clock" aria-hidden="true" />
+                  Horário preferido
+                </span>
                 <input name="time" type="time" />
               </label>
             </div>
 
             <label>
-              Observações <span>(opcional)</span>
+              Observações (opcional)
               <textarea
                 name="notes"
                 placeholder="Conte brevemente como podemos ajudar."
@@ -390,8 +568,8 @@ export default function App() {
             </label>
 
             <button className="appointment__submit" type="submit">
-              Continuar pelo WhatsApp
-              <span aria-hidden="true">↗</span>
+              <i className="fi fi-brands-whatsapp" aria-hidden="true" />
+              <span>Continuar pelo WhatsApp</span>
             </button>
             <p className="appointment__privacy">
               O WhatsApp será aberto com a mensagem pronta. Você confirma o envio.
@@ -403,6 +581,9 @@ export default function App() {
       <footer className="site-footer">
         <p>
           © {new Date().getFullYear()} Thiago Solidade. Todos os direitos reservados.
+        </p>
+        <p className="site-footer__attribution">
+          Ícones por <a href="https://www.flaticon.com/uicons">Flaticon</a>
         </p>
       </footer>
     </>
